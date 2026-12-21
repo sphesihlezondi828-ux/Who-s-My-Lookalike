@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Celebrity & Footballer Lookalike Finder</title>
+  <script src="https://tailwindcss.com"></script>
+  <script defer src="https://jsdelivr.net"></script>
+</head>
+<body class="bg-slate-900 text-white min-h-screen flex flex-col items-center p-4">
+
+  <div class="max-w-md w-full bg-slate-800 rounded-2xl p-6 shadow-xl mt-6">
+    <h1 class="text-2xl font-bold text-center text-emerald-400">Lookalike Finder</h1>
+    <p class="text-xs text-slate-400 text-center mt-1">100% Private — Photos stay on your device</p>
+
+    <div id="status" class="mt-4 p-3 bg-slate-700 rounded-lg text-sm text-center text-amber-300">
+      Loading AI models...
+    </div>
+
+    <div class="mt-4">
+      <label class="text-xs text-slate-400 uppercase font-semibold">Category</label>
+      <select id="categoryFilter" class="w-full mt-1 bg-slate-700 border border-slate-600 rounded-lg p-2.5 text-sm">
+        <option value="all">All (Celebrities & Footballers)</option>
+        <option value="celebrity">Celebrities & Actors</option>
+        <option value="footballer">Athletes & Footballers</option>
+      </select>
+    </div>
+
+    <div class="mt-4">
+      <label class="block w-full cursor-pointer bg-emerald-600 hover:bg-emerald-500 text-center font-semibold py-3 rounded-xl transition">
+        Upload Selfie or Take Photo
+        <input type="file" id="imageUpload" accept="image/*" class="hidden" disabled>
+      </label>
+    </div>
+
+    <div id="resultBox" class="hidden mt-6 bg-slate-900/60 p-4 rounded-xl border border-slate-700">
+      <div class="grid grid-cols-2 gap-3 text-center">
+        <div>
+          <img id="userPreview" class="w-full h-36 object-cover rounded-lg border border-slate-600" alt="You">
+          <p class="text-xs text-slate-400 mt-1">You</p>
+        </div>
+        <div>
+          <img id="matchImage" class="w-full h-36 object-cover rounded-lg border border-emerald-500" alt="Match">
+          <p id="matchName" class="text-xs font-bold text-emerald-400 mt-1">Name</p>
+        </div>
+      </div>
+      <div class="mt-4 text-center">
+        <span id="matchScore" class="text-2xl font-extrabold text-white">0%</span>
+        <span class="text-xs text-slate-400 block">Facial Similarity</span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let targetDatabase = [];
+    const statusEl = document.getElementById('status');
+    const uploadEl = document.getElementById('imageUpload');
+
+    window.addEventListener('DOMContentLoaded', async () => {
+      try {
+        await Promise.all([
+          faceapi.nets.tinyFaceDetector.loadFromUri('./models'),
+          faceapi.nets.faceLandmark68TinyNet.loadFromUri('./models'),
+          faceapi.nets.faceRecognitionNet.loadFromUri('./models')
+        ]);
+
+        const res = await fetch('./database.json');
+        targetDatabase = await res.json();
+
+        statusEl.textContent = `Ready! Loaded ${targetDatabase.length} profiles.`;
+        statusEl.className = "mt-4 p-3 bg-emerald-900/50 rounded-lg text-sm text-center text-emerald-300";
+        uploadEl.disabled = false;
+      } catch (err) {
+        statusEl.textContent = "Error loading models or database.json.";
+        console.error(err);
+      }
+    });
+
+    uploadEl.addEventListener('change', async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      statusEl.textContent = "Scanning facial features...";
+      const img = await faceapi.bufferToImage(file);
+      document.getElementById('userPreview').src = img.src;
+
+      const detection = await faceapi
+        .detectSingleFace(img, new faceapi.TinyFaceDetectorOptions())
+        .withFaceLandmarks(true)
+        .withFaceDescriptor();
+
+      if (!detection) {
+        statusEl.textContent = "No clear face detected. Try a front-facing photo.";
+        return;
+      }
+
+      findBestMatch(detection.descriptor);
+    });
+
+    function findBestMatch(userDescriptor) {
+      const selectedCategory = document.getElementById('categoryFilter').value;
+      const filteredTargets = selectedCategory === 'all'
+        ? targetDatabase
+        : targetDatabase.filter(item => item.category === selectedCategory);
+
+      let bestMatch = null;
+      let lowestDistance = Infinity;
+
+      for (const person of filteredTargets) {
+        const targetVector = new Float32Array(person.descriptor);
+        const distance = faceapi.euclideanDistance(userDescriptor, targetVector);
+
+        if (distance < lowestDistance) {
+          lowestDistance = distance;
+          bestMatch = person;
+        }
+      }
+
+      if (bestMatch) {
+        const similarity = Math.max(0, Math.min(99, Math.round((1 - (lowestDistance - 0.3) * 1.4) * 100)));
+        document.getElementById('matchImage').src = bestMatch.image;
+        document.getElementById('matchName').textContent = bestMatch.name;
+        document.getElementById('matchScore').textContent = `${similarity}% Match`;
+        document.getElementById('resultBox').classList.remove('hidden');
+        statusEl.textContent = "Match complete!";
+      }
+    }
+  </script>
+</body>
+</html>
